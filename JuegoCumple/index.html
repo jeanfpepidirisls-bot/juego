@@ -1,0 +1,546 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Feliz cumpleaños Yojana 💖</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b1120;
+      color: #f9fafb;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-start;
+      min-height: 100vh;
+      padding-top: 12px;
+    }
+    h1 {
+      font-size: 20px;
+      margin-bottom: 6px;
+      text-align: center;
+    }
+    p {
+      font-size: 14px;
+      margin-bottom: 8px;
+      text-align: center;
+      color: #d1d5db;
+    }
+    canvas {
+      border-radius: 12px;
+      border: 2px solid #4b5563;
+      background: #38bdf8; /* cielo */
+      box-shadow: 0 20px 40px rgba(0,0,0,0.5);
+      max-width: 100%;
+    }
+    .hint {
+      font-size: 12px;
+      color: #9ca3af;
+      margin-top: 4px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <h1>Juego de Cumpleaños 🎂</h1>
+  <p>Controles: ⬅️➡️ (A/D) para moverte — ⬆️ (W/Espacio) para saltar</p>
+  <p class="hint">Haz clic o pulsa una tecla para activar la música 🎵</p>
+
+  <!-- La canción debe llamarse perfect.mp3 y estar en la misma carpeta -->
+  <audio id="bgm" src="perfect.mp3" loop></audio>
+
+  <canvas id="game" width="960" height="540"></canvas>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const bgm = document.getElementById("bgm");
+    let audioStarted = false;
+
+    function startAudio() {
+      if (audioStarted) return;
+      audioStarted = true;
+      bgm.volume = 0.6;
+      bgm.play().catch(()=>{ /* algunos navegadores bloquean autoplay */ });
+    }
+
+    ["keydown","mousedown","touchstart"].forEach(ev => {
+      window.addEventListener(ev, startAudio);
+    });
+
+    const keys = { left: false, right: false, jump: false };
+
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowLeft","ArrowRight","ArrowUp","Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = true;
+      if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = true;
+      if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") keys.jump = true;
+    });
+
+    window.addEventListener("keyup", (e) => {
+      if (e.code === "ArrowLeft" || e.code === "KeyA") keys.left = false;
+      if (e.code === "ArrowRight" || e.code === "KeyD") keys.right = false;
+      if (e.code === "ArrowUp" || e.code === "KeyW" || e.code === "Space") keys.jump = false;
+    });
+
+    const GRAVITY = 0.7;
+    const MOVE_SPEED = 4.2;
+    const JUMP_FORCE = -14;
+
+    const player = {
+      x: 50,
+      y: 0,
+      width: 32,
+      height: 52,
+      vx: 0,
+      vy: 0,
+      onGround: false
+    };
+
+    const WORLD_WIDTH = 3600;
+
+    const platforms = [
+      { x: 0,    y: 480, w: WORLD_WIDTH, h: 60 },  // suelo
+      // zona 1
+      { x: 220,  y: 420, w: 140, h: 20 },
+      { x: 420,  y: 380, w: 140, h: 20 },
+      { x: 620,  y: 340, w: 140, h: 20 },
+      { x: 820,  y: 380, w: 140, h: 20 },
+      // zona 2
+      { x: 1100, y: 430, w: 120, h: 20 },
+      { x: 1250, y: 390, w: 120, h: 20 },
+      { x: 1400, y: 350, w: 120, h: 20 },
+      { x: 1550, y: 310, w: 120, h: 20 },
+      // zona 3
+      { x: 1850, y: 400, w: 120, h: 20 },
+      { x: 2050, y: 360, w: 120, h: 20 },
+      { x: 2250, y: 320, w: 120, h: 20 },
+      { x: 2450, y: 360, w: 120, h: 20 },
+      { x: 2650, y: 400, w: 120, h: 20 },
+      // zona 4
+      { x: 2950, y: 420, w: 160, h: 20 },
+      { x: 3150, y: 380, w: 160, h: 20 },
+      { x: 3350, y: 340, w: 160, h: 20 }
+    ];
+
+    const levelEndX = 3400;
+    let cameraX = 0;
+    let gameWon = false;
+    let winTime = 0;
+
+    // Posiciones de tulipanes y rosas (sobre el suelo)
+    const tulips = [
+      { x: 150, y: 460 }, { x: 260, y: 460 }, { x: 360, y: 460 },
+      { x: 900, y: 460 }, { x: 1150, y: 460 }, { x: 1900, y: 460 },
+      { x: 2100, y: 460 }, { x: 2300, y: 460 }, { x: 2600, y: 460 }
+    ];
+
+    const roses = [
+      { x: 500, y: 460 }, { x: 700, y: 460 }, { x: 1000, y: 460 },
+      { x: 1500, y: 460 }, { x: 1750, y: 460 }, { x: 2800, y: 460 },
+      { x: 3050, y: 460 }, { x: 3300, y: 460 }
+    ];
+
+    // Vaso tipo Starbucks cerca de la meta
+    const coffeeCup = { x: levelEndX - 80, y: 452 };
+
+    function rectsOverlap(ax, ay, aw, ah, bx, by, bw, bh) {
+      return ax < bx + bw &&
+             ax + aw > bx &&
+             ay < by + bh &&
+             ay + ah > by;
+    }
+
+    function update() {
+      if (gameWon) return;
+
+      player.vx = 0;
+      if (keys.left) player.vx = -MOVE_SPEED;
+      if (keys.right) player.vx = MOVE_SPEED;
+
+      if (keys.jump && player.onGround) {
+        player.vy = JUMP_FORCE;
+        player.onGround = false;
+      }
+
+      player.vy += GRAVITY;
+
+      player.x += player.vx;
+      for (const p of platforms) {
+        if (rectsOverlap(player.x, player.y, player.width, player.height,
+                         p.x, p.y, p.w, p.h)) {
+          if (player.vx > 0) {
+            player.x = p.x - player.width;
+          } else if (player.vx < 0) {
+            player.x = p.x + p.w;
+          }
+        }
+      }
+
+      player.y += player.vy;
+      player.onGround = false;
+      for (const p of platforms) {
+        if (rectsOverlap(player.x, player.y, player.width, player.height,
+                         p.x, p.y, p.w, p.h)) {
+          if (player.vy > 0) {
+            player.y = p.y - player.height;
+            player.vy = 0;
+            player.onGround = true;
+          } else if (player.vy < 0) {
+            player.y = p.y + p.h;
+            player.vy = 0;
+          }
+        }
+      }
+
+      if (player.y > canvas.height + 300) {
+        player.x = 50;
+        player.y = 0;
+        player.vx = 0;
+        player.vy = 0;
+        cameraX = 0;
+      }
+
+      if (player.x > levelEndX) {
+        gameWon = true;
+        winTime = performance.now();
+      }
+
+      const center = canvas.width / 2;
+      cameraX = player.x - center;
+      if (cameraX < 0) cameraX = 0;
+      const maxCamera = WORLD_WIDTH - canvas.width;
+      if (cameraX > maxCamera) cameraX = maxCamera;
+    }
+
+    function drawMountainsAndClouds() {
+      ctx.fillStyle = "#0f172a";
+      const hills = [
+        {x: 200,  w: 400, h: 140},
+        {x: 900,  w: 500, h: 180},
+        {x: 1700, w: 450, h: 160},
+        {x: 2500, w: 500, h: 190},
+        {x: 3200, w: 400, h: 150}
+      ];
+      for (const m of hills) {
+        const sx = m.x - cameraX * 0.5;
+        if (sx + m.w < -100 || sx > canvas.width + 100) continue;
+        ctx.beginPath();
+        ctx.moveTo(sx, 480);
+        ctx.lineTo(sx + m.w / 2, 480 - m.h);
+        ctx.lineTo(sx + m.w, 480);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.fillStyle = "rgba(255,255,255,0.95)";
+      const clouds = [
+        {x: 150, y: 80},{x: 500, y: 60},{x: 850, y: 100},
+        {x: 1300,y: 70},{x: 1800,y: 110},{x: 2300,y: 80},
+        {x: 2900,y: 90},{x: 3400,y: 60}
+      ];
+      for (const c of clouds) {
+        const sx = c.x - cameraX * 0.7;
+        if (sx < -200 || sx > canvas.width + 200) continue;
+        ctx.beginPath();
+        ctx.ellipse(sx, c.y, 60, 25, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function drawPlatforms() {
+      for (const p of platforms) {
+        const sx = p.x - cameraX;
+        if (sx + p.w < 0 || sx > canvas.width) continue;
+        ctx.fillStyle = "#166534";
+        ctx.fillRect(sx, p.y, p.w, 10);
+        ctx.fillStyle = "#78350f";
+        ctx.fillRect(sx, p.y + 10, p.w, p.h - 10);
+      }
+    }
+
+    // Dibuja un tulipán sencillo
+    function drawTulip(worldX, worldY) {
+      const sx = worldX - cameraX;
+      const sy = worldY;
+      if (sx < -50 || sx > canvas.width + 50) return;
+
+      // tallo
+      ctx.fillStyle = "#16a34a";
+      ctx.fillRect(sx - 2, sy - 18, 4, 18);
+
+      // hoja
+      ctx.beginPath();
+      ctx.moveTo(sx - 2, sy - 10);
+      ctx.quadraticCurveTo(sx - 12, sy - 14, sx - 4, sy - 2);
+      ctx.fill();
+
+      // flor (pétalos tipo tulipán)
+      ctx.fillStyle = "#fb7185"; // rosado
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 24);
+      ctx.bezierCurveTo(sx - 10, sy - 34, sx - 12, sy - 16, sx, sy - 14);
+      ctx.bezierCurveTo(sx + 12, sy - 16, sx + 10, sy - 34, sx, sy - 24);
+      ctx.fill();
+    }
+
+    // Dibuja una rosa sencilla
+    function drawRose(worldX, worldY) {
+      const sx = worldX - cameraX;
+      const sy = worldY;
+      if (sx < -50 || sx > canvas.width + 50) return;
+
+      // tallo
+      ctx.fillStyle = "#15803d";
+      ctx.fillRect(sx - 2, sy - 18, 4, 18);
+
+      // hoja
+      ctx.beginPath();
+      ctx.moveTo(sx + 2, sy - 12);
+      ctx.quadraticCurveTo(sx + 12, sy - 16, sx + 4, sy - 4);
+      ctx.fill();
+
+      // flor (cabeza de rosa)
+      ctx.fillStyle = "#e11d48"; // rojo fuerte
+      ctx.beginPath();
+      ctx.arc(sx, sy - 22, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      // espiral dentro
+      ctx.strokeStyle = "#fecaca";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(sx, sy - 22, 4, 0, Math.PI * 1.6);
+      ctx.stroke();
+    }
+
+    // Vaso de café tipo Starbucks
+    function drawCoffeeCup() {
+      const sx = coffeeCup.x - cameraX;
+      const sy = coffeeCup.y;
+      if (sx < -80 || sx > canvas.width + 80) return;
+
+      // vaso
+      ctx.fillStyle = "#e5e7eb";
+      ctx.beginPath();
+      ctx.moveTo(sx - 10, sy);
+      ctx.lineTo(sx + 10, sy);
+      ctx.lineTo(sx + 8, sy - 26);
+      ctx.lineTo(sx - 8, sy - 26);
+      ctx.closePath();
+      ctx.fill();
+
+      // tapa
+      ctx.fillStyle = "#d1d5db";
+      ctx.fillRect(sx - 11, sy - 30, 22, 6);
+
+      // banda verde tipo logo
+      ctx.fillStyle = "#16a34a";
+      ctx.fillRect(sx - 8, sy - 20, 16, 10);
+
+      // círculo más claro al centro (solo decorativo)
+      ctx.fillStyle = "#bbf7d0";
+      ctx.beginPath();
+      ctx.arc(sx, sy - 15, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawFlowersAndCup() {
+      for (const t of tulips) drawTulip(t.x, t.y);
+      for (const r of roses) drawRose(r.x, r.y);
+      drawCoffeeCup();
+    }
+
+    function drawPlayer() {
+      const sx = player.x - cameraX;
+      const sy = player.y;
+
+      // Pantalón negro
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(sx + 4, sy + player.height - 22, player.width - 8, 22);
+
+      // Camisa a cuadritos roja
+      ctx.fillStyle = "#b91c1c";
+      const shirtHeight = 30;
+      ctx.fillRect(sx + 4, sy + player.height - 22 - shirtHeight, player.width - 8, shirtHeight);
+
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(sx + 10, sy + player.height - 22 - shirtHeight);
+      ctx.lineTo(sx + 10, sy + player.height - 22);
+      ctx.moveTo(sx + 18, sy + player.height - 22 - shirtHeight);
+      ctx.lineTo(sx + 18, sy + player.height - 22);
+      ctx.moveTo(sx + 26, sy + player.height - 22 - shirtHeight);
+      ctx.lineTo(sx + 26, sy + player.height - 22);
+      ctx.moveTo(sx + 4, sy + player.height - 22 - shirtHeight + 8);
+      ctx.lineTo(sx + player.width - 4, sy + player.height - 22 - shirtHeight + 8);
+      ctx.moveTo(sx + 4, sy + player.height - 22 - shirtHeight + 16);
+      ctx.lineTo(sx + player.width - 4, sy + player.height - 22 - shirtHeight + 16);
+      ctx.moveTo(sx + 4, sy + player.height - 22 - shirtHeight + 24);
+      ctx.lineTo(sx + player.width - 4, sy + player.height - 22 - shirtHeight + 24);
+      ctx.stroke();
+
+      // Cabeza
+      const headHeight = 18;
+      const headY = sy - headHeight;
+      ctx.fillStyle = "#fed7aa";
+      ctx.fillRect(sx + 5, headY, player.width - 10, headHeight);
+
+      // Pelo negro
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(sx + 3, headY - 8, player.width - 6, 10);
+
+      // Lentes
+      ctx.strokeStyle = "#111827";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(sx + 8, headY + 4, 8, 7);
+      ctx.strokeRect(sx + 18, headY + 4, 8, 7);
+      ctx.beginPath();
+      ctx.moveTo(sx + 16, headY + 7.5);
+      ctx.lineTo(sx + 18, headY + 7.5);
+      ctx.stroke();
+
+      // Ojos
+      ctx.fillStyle = "#0f172a";
+      ctx.fillRect(sx + 11, headY + 7, 2, 2);
+      ctx.fillRect(sx + 21, headY + 7, 2, 2);
+
+      // Zapatos
+      ctx.fillStyle = "#111827";
+      ctx.fillRect(sx + 4, sy + player.height - 4, 10, 4);
+      ctx.fillRect(sx + player.width - 14, sy + player.height - 4, 10, 4);
+    }
+
+    function drawGoal() {
+      const flagX = levelEndX + 40;
+      const flagY = 480;
+      const poleHeight = 200;
+      const sx = flagX - cameraX;
+
+      ctx.fillStyle = "#e5e7eb";
+      ctx.fillRect(sx, flagY - poleHeight, 6, poleHeight);
+
+      ctx.fillStyle = "#22c55e";
+      ctx.beginPath();
+      ctx.moveTo(sx + 6, flagY - poleHeight);
+      ctx.lineTo(sx + 70, flagY - poleHeight + 22);
+      ctx.lineTo(sx + 6, flagY - poleHeight + 44);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(sx - 20, flagY - 28, 32, 28);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(sx - 8, flagY - 28, 4, 28);
+      ctx.fillRect(sx - 20, flagY - 20, 32, 4);
+    }
+    function drawWinMessage() {
+      if (!gameWon) return;
+
+      ctx.fillStyle = "rgba(15,23,42,0.88)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const w = 680;
+      const h = 320;
+      const x = (canvas.width - w) / 2;
+      const y = (canvas.height - h) / 2;
+
+      // cuadro principal
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeStyle = "#f97316";
+      ctx.lineWidth = 4;
+      ctx.strokeRect(x + 4, y + 4, w - 8, h - 8);
+
+      // títulos y texto
+      ctx.fillStyle = "#f97316";
+      ctx.font = "32px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("¡Nivel completado!", canvas.width / 2, y + 55);
+
+      ctx.fillStyle = "#f9fafb";
+      ctx.font = "36px system-ui";
+      ctx.fillText("Feliz cumpleaños, Esposa", canvas.width / 2, y + 105);
+
+      ctx.font = "20px system-ui";
+      ctx.fillText("Hoy no solo celebro tu cumpleaños,", canvas.width / 2, y + 145);
+      ctx.fillText("celebro la suerte inmensa de caminar la vida contigo.", canvas.width / 2, y + 170);
+      ctx.fillText("Eres mi calma, mi sonrisa y mi destino favorito.", canvas.width / 2, y + 195);
+      ctx.fillText("Siempre voy a elegirte, cuidarte y amarte.", canvas.width / 2, y + 220);
+      ctx.fillText("Te amo más de lo que las palabras pueden explicar. 💖", canvas.width / 2, y + 245);
+
+      // ===== Corazones en los bordes del recuadro =====
+      function drawHeart(px, py, scale, color) {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.scale(scale, scale);
+        ctx.fillStyle = color;
+        ctx.beginPath();
+        ctx.moveTo(0, 6);
+        ctx.bezierCurveTo(-10, -10, -20, 4, 0, 18);
+        ctx.bezierCurveTo(20, 4, 10, -10, 0, 6);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      const topY = y + 14;
+      const bottomY = y + h - 14;
+      const leftX = x + 14;
+      const rightX = x + w - 14;
+
+      const heartsPerEdge = 7;
+
+      // borde superior
+      for (let i = 0; i < heartsPerEdge; i++) {
+        const t = i / (heartsPerEdge - 1);
+        const px = x + 40 + t * (w - 80);
+        const color = i % 2 === 0 ? "#fb7185" : "#f97316";
+        drawHeart(px, topY, 0.7, color);
+      }
+
+      // borde inferior
+      for (let i = 0; i < heartsPerEdge; i++) {
+        const t = i / (heartsPerEdge - 1);
+        const px = x + 40 + t * (w - 80);
+        const color = i % 2 === 0 ? "#f97316" : "#fb7185";
+        drawHeart(px, bottomY, 0.7, color);
+      }
+
+      // borde izquierdo
+      for (let i = 0; i < heartsPerEdge - 2; i++) {
+        const t = i / (heartsPerEdge - 3);
+        const py = y + 70 + t * (h - 140);
+        const color = i % 2 === 0 ? "#fb7185" : "#f97316";
+        drawHeart(leftX, py, 0.7, color);
+      }
+
+      // borde derecho
+      for (let i = 0; i < heartsPerEdge - 2; i++) {
+        const t = i / (heartsPerEdge - 3);
+        const py = y + 70 + t * (h - 140);
+        const color = i % 2 === 0 ? "#f97316" : "#fb7185";
+        drawHeart(rightX, py, 0.7, color);
+      }
+   
+    }
+
+    function loop() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      drawMountainsAndClouds();
+      drawPlatforms();
+      drawFlowersAndCup();
+      drawGoal();
+      update();
+      drawPlayer();
+      drawWinMessage();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
